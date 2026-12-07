@@ -12,5 +12,8 @@ BASE_URL = "https://ollama.hshbot.de/v1"
 MODEL = "qwen3.5:9b"
 GERMEVAL_SAMPLE = "50"
 GERMEVAL_SEED = "42"
+# Qwen 3.5 ohne Denkphase: sonst bricht es bei vielen Sätzen nach
+# 2048 Tokens Nachdenken ab, ohne zu antworten.
+GERMEVAL_THINK = "false"
 
 # Ollama braucht keinen Schlüssel, deshalb keine [secrets].

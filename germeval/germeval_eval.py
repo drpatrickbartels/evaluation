@@ -42,6 +42,10 @@ Eingaben aus der Umgebung (vom Runner gesetzt):
     GERMEVAL_MAX_TOKENS   optional, Obergrenze der Antwort-Tokens (Standard
                           2048), inklusive Denkphase von Reasoning-Modellen.
                           Eine abgeschnittene Antwort zählt als failure.
+    GERMEVAL_THINK        optional; "false" schaltet die Denkphase von
+                          Reasoning-Modellen ab (reasoning_effort="none",
+                          von Ollama über /v1 unterstützt). Ohne Angabe
+                          entscheidet der Server.
 
 Testset vorab erzeugen (ohne Runner, ohne LLM):
     uv run python germeval_eval.py --prepare
@@ -66,6 +70,9 @@ OHNE_SCHLUESSEL = "nicht-benoetigt"
 # dann ein einzelner Satz bis zum Timeout des Runners.
 TIMEOUT_S = float(os.environ.get("GERMEVAL_TIMEOUT", "120"))
 MAX_TOKENS = int(os.environ.get("GERMEVAL_MAX_TOKENS", "2048"))
+# Qwen 3.5 auf Ollama denkt ohne diese Option bei vielen Sätzen länger als
+# 2048 Tokens und kommt nie zur Antwort; mit ihr antwortet es in ~1 s.
+DENKEN = os.environ.get("GERMEVAL_THINK", "").strip().lower() != "false"
 
 # Test-Split im Originalformat (NoSta-D, CC BY 4.0). Dieselbe Datei lädt das
 # Hugging-Face-Skript GermanEval/germeval_14; dessen Datasets-Server liefert
@@ -226,12 +233,19 @@ def vergleiche(soll: list[dict], ist: list[dict]) -> dict[str, int]:
 
 
 def bewerte(
-    client, model: str, fall: dict, max_tokens: int = MAX_TOKENS
+    client,
+    model: str,
+    fall: dict,
+    max_tokens: int = MAX_TOKENS,
+    denken: bool = DENKEN,
 ) -> dict:
     from openai import OpenAIError
 
     ergebnis: dict = {"schema_version": "1.0", "case_id": fall["case_id"]}
     details: dict = {"satz": fall["satz"], "soll": fall["soll"]}
+    # Nur mitschicken, wenn gewünscht: Server ohne Reasoning-Unterstützung
+    # könnten den Parameter sonst ablehnen.
+    extra = {} if denken else {"reasoning_effort": "none"}
     start = time.perf_counter()
     try:
         antwort = client.chat.completions.create(
@@ -241,6 +255,7 @@ def bewerte(
             ],
             temperature=0,
             max_tokens=max_tokens,
+            **extra,
         )
     except OpenAIError as e:  # technischer Fehler zählt nur für diesen Fall
         ergebnis["status"] = "error"
@@ -335,7 +350,10 @@ def main() -> None:
         "model": model,
         "notes": (
             f"GermEval 2014 NER, Test-Split, {len(faelle)} Sätze, "
-            f"Typen {'/'.join(TYPEN)} (äußere Ebene, ohne deriv/part). "
+            f"Typen {'/'.join(TYPEN)} (äußere Ebene, ohne deriv/part), "
+            f"max_tokens {MAX_TOKENS}"
+            + ("" if DENKEN else ", Denkphase aus")
+            + ". "
             + zusammenfassung
         ),
     }
