@@ -36,6 +36,12 @@ Eingaben aus der Umgebung (vom Runner gesetzt):
     GERMEVAL_TSV          optional, Pfad zur Original-Datei NER-de-test.tsv;
                           dann wird nichts heruntergeladen. Ist testset.jsonl
                           eingecheckt, wird ebenfalls nichts heruntergeladen.
+    GERMEVAL_TIMEOUT      optional, Sekunden je Anfrage (Standard 120). Danach
+                          zählt der Satz als error, ohne Wiederholung; ein
+                          hängender Satz hält so nicht den ganzen Lauf auf.
+    GERMEVAL_MAX_TOKENS   optional, Obergrenze der Antwort-Tokens (Standard
+                          2048), inklusive Denkphase von Reasoning-Modellen.
+                          Eine abgeschnittene Antwort zählt als failure.
 
 Testset vorab erzeugen (ohne Runner, ohne LLM):
     uv run python germeval_eval.py --prepare
@@ -55,6 +61,11 @@ from pathlib import Path
 TESTSET = Path(__file__).with_name("testset.jsonl")
 # Der OpenAI-Client verlangt einen Schlüssel; Ollama ignoriert ihn.
 OHNE_SCHLUESSEL = "nicht-benoetigt"
+# Grenzen je Anfrage. Reasoning-Modelle (z. B. Qwen 3.5) geraten bei
+# temperature=0 gelegentlich in endlose Denkschleifen; ohne Grenze hängt
+# dann ein einzelner Satz bis zum Timeout des Runners.
+TIMEOUT_S = float(os.environ.get("GERMEVAL_TIMEOUT", "120"))
+MAX_TOKENS = int(os.environ.get("GERMEVAL_MAX_TOKENS", "2048"))
 
 # Test-Split im Originalformat (NoSta-D, CC BY 4.0). Dieselbe Datei lädt das
 # Hugging-Face-Skript GermanEval/germeval_14; dessen Datasets-Server liefert
@@ -214,7 +225,9 @@ def vergleiche(soll: list[dict], ist: list[dict]) -> dict[str, int]:
     }
 
 
-def bewerte(client, model: str, fall: dict) -> dict:
+def bewerte(
+    client, model: str, fall: dict, max_tokens: int = MAX_TOKENS
+) -> dict:
     from openai import OpenAIError
 
     ergebnis: dict = {"schema_version": "1.0", "case_id": fall["case_id"]}
@@ -227,19 +240,28 @@ def bewerte(client, model: str, fall: dict) -> dict:
                 {"role": "user", "content": PROMPT.format(satz=fall["satz"])}
             ],
             temperature=0,
+            max_tokens=max_tokens,
         )
     except OpenAIError as e:  # technischer Fehler zählt nur für diesen Fall
         ergebnis["status"] = "error"
         details["fehler"] = repr(e)
     else:
-        roh = antwort.choices[0].message.content or ""
+        wahl = antwort.choices[0]
+        roh = wahl.message.content or ""
+        abgeschnitten = getattr(wahl, "finish_reason", None) == "length"
         try:
             ist = parse_antwort(roh)
         except ValueError as e:
-            # Das Modell hat das Format nicht eingehalten: fachlicher Fehler,
-            # alle Soll-Entitäten gelten als nicht gefunden.
+            # Das Modell hat das Format nicht eingehalten oder ist nicht
+            # fertig geworden: fachlicher Fehler, alle Soll-Entitäten gelten
+            # als nicht gefunden.
             ist = []
-            details["fehler"] = f"Antwort nicht auswertbar: {e}"
+            grund = (
+                f"Antwort nach {max_tokens} Tokens abgeschnitten"
+                if abgeschnitten
+                else "Antwort nicht auswertbar"
+            )
+            details["fehler"] = f"{grund}: {e}"
             details["roh"] = roh[:2000]
         zaehler = vergleiche(fall["soll"], ist)
         ok = zaehler["fp"] == zaehler["fn"] == 0 and "fehler" not in details
@@ -284,7 +306,12 @@ def main() -> None:
 
     output_dir = Path(os.environ["EVAL_OUTPUT_DIR"])
     faelle = lade_testfaelle()
-    client = OpenAI(base_url=base_url, api_key=api_key)
+    client = OpenAI(
+        base_url=base_url,
+        api_key=api_key,
+        timeout=TIMEOUT_S,
+        max_retries=0,
+    )
 
     ergebnisse = []
     with (output_dir / "results.jsonl").open("w", encoding="utf-8") as f:
@@ -293,6 +320,9 @@ def main() -> None:
             ergebnisse.append(ergebnis)
             print(f"{ergebnis['case_id']}: {ergebnis['status']}", flush=True)
             f.write(json.dumps(ergebnis, ensure_ascii=False) + "\n")
+            # Sofort auf die Platte: Bricht der Runner den Lauf ab, bleiben
+            # die fertigen Sätze erhalten.
+            f.flush()
 
     p, r, f1 = micro_f1([e for e in ergebnisse if e["status"] != "error"])
     zusammenfassung = f"Micro P {p:.3f} | R {r:.3f} | F1 {f1:.3f}"
