@@ -8,8 +8,9 @@ Ablauf:
 1. Testset laden. Liegt ``testset.jsonl`` neben diesem Skript, wird es
    unverändert genutzt. Sonst wird es einmalig erzeugt: eine feste,
    per Seed gezogene Stichprobe aus dem Test-Split von GermEval 2014
-   (Hugging Face: GermanEval/germeval_14, CC BY 4.0), aus dem Netz über den
-   Hugging-Face-Datasets-Server oder offline aus der Original-TSV-Datei.
+   (CC BY 4.0), aus der Original-TSV-Datei: aus dem Netz von derselben
+   Quelle, die auch das Hugging-Face-Skript GermanEval/germeval_14 nutzt,
+   oder offline aus einer lokalen Kopie.
    Danach bleibt die Datei liegen, damit alle Läufe dasselbe Testset nutzen
    (testset_hash in run.json ist der SHA-256 dieser Datei).
 2. Jeder Satz geht an das LLM, das die Entitäten als JSON zurückgibt.
@@ -33,7 +34,8 @@ Eingaben aus der Umgebung (vom Runner gesetzt):
                           nur beim Erzeugen von testset.jsonl
     GERMEVAL_SEED         optional, Seed der Stichprobe (Standard 42); dito
     GERMEVAL_TSV          optional, Pfad zur Original-Datei NER-de-test.tsv;
-                          dann wird nichts heruntergeladen
+                          dann wird nichts heruntergeladen. Ist testset.jsonl
+                          eingecheckt, wird ebenfalls nichts heruntergeladen.
 
 Testset vorab erzeugen (ohne Runner, ohne LLM):
     uv run python germeval_eval.py --prepare
@@ -46,7 +48,6 @@ import random
 import re
 import sys
 import time
-import urllib.parse
 import urllib.request
 from collections import Counter
 from pathlib import Path
@@ -55,26 +56,19 @@ TESTSET = Path(__file__).with_name("testset.jsonl")
 # Der OpenAI-Client verlangt einen Schlüssel; Ollama ignoriert ihn.
 OHNE_SCHLUESSEL = "nicht-benoetigt"
 
-DATASET = "GermanEval/germeval_14"
-CONFIG = "germeval_14"
-SPLIT = "test"
-ROWS_API = "https://datasets-server.huggingface.co/rows"
+# Test-Split im Originalformat (NoSta-D, CC BY 4.0). Dieselbe Datei lädt das
+# Hugging-Face-Skript GermanEval/germeval_14; dessen Datasets-Server liefert
+# den Datensatz nicht mehr, weil er Dataset-Skripte nicht mehr ausführt.
+TSV_URL = (
+    "https://drive.google.com/uc?export=download"
+    "&id=1u9mb7kNJHWQCWyweMDRMuTFoOHOfeBTH"
+)
 
 # Bewertet werden nur die vier Grundtypen der äußeren Ebene. Ableitungen
 # (LOCderiv, z. B. "deutsche") und Teile (LOCpart, z. B. "EU-weit") bleiben
 # außen vor: Sie sind für ein allgemeines LLM ohne die NoSta-D-Richtlinien
 # kaum reproduzierbar und würden das Ergebnis verzerren.
 TYPEN = ("PER", "LOC", "ORG", "OTH")
-
-# Reihenfolge der Labels im Hugging-Face-Datensatz (ClassLabel), falls die
-# API nur Zahlen liefert und keine Namen mitschickt.
-LABELS = [
-    "O",
-    "B-LOC", "I-LOC", "B-LOCderiv", "I-LOCderiv", "B-LOCpart", "I-LOCpart",
-    "B-ORG", "I-ORG", "B-ORGderiv", "I-ORGderiv", "B-ORGpart", "I-ORGpart",
-    "B-OTH", "I-OTH", "B-OTHderiv", "I-OTHderiv", "B-OTHpart", "I-OTHpart",
-    "B-PER", "I-PER", "B-PERderiv", "I-PERderiv", "B-PERpart", "I-PERpart",
-]  # fmt: skip
 
 PROMPT = """\
 Finde alle Named Entities im folgenden deutschen Satz.
@@ -124,12 +118,12 @@ def fall(nummer: int, tokens: list[str], tags: list[str]) -> dict:
     }
 
 
-def lies_tsv(pfad: Path) -> list[tuple[list[str], list[str]]]:
+def parse_tsv(text: str) -> list[tuple[list[str], list[str]]]:
     """Original-Format: '# Quelle', dann je Zeile Nr, Token, Tag, Tag2."""
     saetze: list[tuple[list[str], list[str]]] = []
     tokens: list[str] = []
     tags: list[str] = []
-    for zeile in [*pfad.read_text(encoding="utf-8").splitlines(), ""]:
+    for zeile in [*text.splitlines(), ""]:
         if zeile.startswith("#"):
             continue
         if not zeile.strip():
@@ -137,61 +131,22 @@ def lies_tsv(pfad: Path) -> list[tuple[list[str], list[str]]]:
                 saetze.append((tokens, tags))
             tokens, tags = [], []
             continue
-        teile = zeile.split("\t")
+        teile = zeile.split("	")
         tokens.append(teile[1])
         tags.append(teile[2])
     return saetze
 
 
-def hole_json(params: dict, versuche: int = 4) -> dict:
-    url = ROWS_API + "?" + urllib.parse.urlencode(params)
+def lade_tsv(url: str = TSV_URL, versuche: int = 4) -> str:
     for versuch in range(versuche):
         try:
             with urllib.request.urlopen(url, timeout=60) as antwort:
-                return json.load(antwort)
+                return antwort.read().decode("utf-8")
         except OSError:
             if versuch == versuche - 1:
                 raise
             time.sleep(2**versuch)
     raise AssertionError("unreachable")
-
-
-def label_namen(features: list[dict]) -> list[str]:
-    """ClassLabel-Namen von ner_tags aus der API-Antwort lesen."""
-
-    def suche(knoten):
-        if isinstance(knoten, dict):
-            if isinstance(knoten.get("names"), list):
-                return knoten["names"]
-            for wert in knoten.values():
-                if gefunden := suche(wert):
-                    return gefunden
-        return None
-
-    for feature in features:
-        if feature.get("name") == "ner_tags":
-            return suche(feature.get("type")) or LABELS
-    return LABELS
-
-
-def als_namen(tags: list, namen: list[str]) -> list[str]:
-    return [namen[t] if isinstance(t, int) else t for t in tags]
-
-
-def lade_von_hugging_face(anzahl: int, seed: int) -> list[dict]:
-    basis = {"dataset": DATASET, "config": CONFIG, "split": SPLIT}
-    erste = hole_json({**basis, "offset": 0, "length": 1})
-    gesamt = erste["num_rows_total"]
-    namen = label_namen(erste.get("features", []))
-    auswahl = sorted(random.Random(seed).sample(range(gesamt), anzahl))
-    faelle = []
-    for index in auswahl:
-        antwort = hole_json({**basis, "offset": index, "length": 1})
-        row = antwort["rows"][0]["row"]
-        tags = als_namen(row["ner_tags"], namen)
-        faelle.append(fall(index, row["tokens"], tags))
-        print(f"Satz {index} geladen", flush=True)
-    return faelle
 
 
 def erzeuge_testset(ziel: Path | None = None) -> None:
@@ -200,11 +155,13 @@ def erzeuge_testset(ziel: Path | None = None) -> None:
     seed = int(os.environ.get("GERMEVAL_SEED", "42"))
     tsv = os.environ.get("GERMEVAL_TSV")
     if tsv:
-        saetze = lies_tsv(Path(tsv))
-        auswahl = sorted(random.Random(seed).sample(range(len(saetze)), anzahl))
-        faelle = [fall(i, *saetze[i]) for i in auswahl]
+        text = Path(tsv).read_text(encoding="utf-8")
     else:
-        faelle = lade_von_hugging_face(anzahl, seed)
+        print(f"Lade GermEval-2014-Test-Split von {TSV_URL}", flush=True)
+        text = lade_tsv()
+    saetze = parse_tsv(text)
+    auswahl = sorted(random.Random(seed).sample(range(len(saetze)), anzahl))
+    faelle = [fall(i, *saetze[i]) for i in auswahl]
     with ziel.open("w", encoding="utf-8", newline="\n") as f:
         for eintrag in faelle:
             f.write(json.dumps(eintrag, ensure_ascii=False) + "\n")

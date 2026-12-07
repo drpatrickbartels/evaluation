@@ -12,7 +12,10 @@ Datensatz: https://huggingface.co/datasets/GermanEval/germeval_14
 
 `testset.jsonl` ist eine feste Stichprobe aus dem Test-Split (Standard:
 50 Sätze, Seed 42). Fehlt die Datei, erzeugt das Programm sie beim ersten
-Lauf über den Hugging-Face-Datasets-Server. Einmal erzeugt, bleibt sie
+Lauf aus der Original-TSV-Datei des Test-Splits. Das ist dieselbe Quelle,
+die das Hugging-Face-Skript `GermanEval/germeval_14` nutzt; dessen
+Datasets-Server liefert den Datensatz nicht mehr, weil er keine
+Dataset-Skripte mehr ausführt. Einmal erzeugt, bleibt sie
 unverändert liegen und sollte eingecheckt werden: `testset_hash` in
 `run.json` ist ihr SHA-256, damit sind Läufe verschiedener Modelle
 vergleichbar.
