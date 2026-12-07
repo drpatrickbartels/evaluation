@@ -1,0 +1,16 @@
+# GermEval 2014 NER, gleiches Programm wie eval.toml, aber gegen Ollama.
+# In runner.toml mit manifest = "eval.ollama.toml" registriert.
+
+[eval]
+name = "germeval-ollama"
+description = "Wie germeval, aber gegen das Ollama-Modell."
+entrypoint = "python -m germeval_eval"
+timeout_seconds = 1200
+
+[env]
+BASE_URL = "https://ollama.hshbot.de/v1"
+MODEL = "qwen3.5:9b"
+GERMEVAL_SAMPLE = "50"
+GERMEVAL_SEED = "42"
+
+# Ollama braucht keinen Schlüssel, deshalb keine [secrets].
