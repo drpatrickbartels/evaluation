@@ -3,14 +3,14 @@
 # registriert.
 
 [eval]
-name = "germeval-qwen4"
-description = "Wie germeval, aber gegen Qwen 4 35B-A3B auf dem Lab-Server."
+name = "germeval-repo-fc-gpt120"
+description = "Das war also Nutzung der Endpunkte bei Flying Circus."
 entrypoint = "python -m germeval_eval"
 timeout_seconds = 1200
 
 [env]
 BASE_URL = "https://llm.lab.f4-w.de/v1"
-MODEL = "qwen4-35b-a3b"
+MODEL = "gpt-oss:120b"
 GERMEVAL_SAMPLE = "50"
 GERMEVAL_SEED = "42"
 # Qwen denkt standardmäßig vor der Antwort. Bei Abbrüchen nach max_tokens
