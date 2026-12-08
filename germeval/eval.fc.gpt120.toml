@@ -9,7 +9,7 @@ entrypoint = "python -m germeval_eval"
 timeout_seconds = 1200
 
 [env]
-BASE_URL = "https://llm.lab.f4-w.de/v1"
+BASE_URL = "https://ai.rzob.fcio.net/openai/v1"
 MODEL = "gpt-oss:120b"
 GERMEVAL_SAMPLE = "50"
 GERMEVAL_SEED = "42"
