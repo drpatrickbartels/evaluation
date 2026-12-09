@@ -20,4 +20,4 @@ GERMEVAL_SEED = "42"
 # GERMEVAL_MAX_TOKENS = "4096"
 
 [secrets]
-names = ["OPENAI_API_KEY"]
+names = ["FCIO_AI_SECRET"]
