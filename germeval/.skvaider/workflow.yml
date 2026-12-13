@@ -1,0 +1,22 @@
+# Workflow für den Runner-Executor "act-devenv" (GitHub-Actions-Format).
+# Der Runner führt ihn mit act ohne Docker aus; jeder run-Schritt läuft im
+# Verzeichnis germeval/ in der devenv-Umgebung (devenv.nix). Den Checkout
+# macht der Runner. Endpoint, Modell und API-Key kommen vom Runner als
+# SKVAIDER_BASE_URL, SKVAIDER_MODEL und SKVAIDER_API_KEY; der run-Befehl
+# bildet sie auf die Namen ab, die germeval_eval.py liest.
+name: GermEval
+on: workflow_dispatch
+
+jobs:
+  eval:
+    runs-on: skvaider
+    env:
+      GERMEVAL_SAMPLE: "50"
+      GERMEVAL_SEED: "42"
+    steps:
+      - name: Abhängigkeiten installieren
+        run: uv sync --frozen
+      - name: GermEval
+        run: |
+          export MODEL="$SKVAIDER_MODEL" BASE_URL="$SKVAIDER_BASE_URL" OPENAI_API_KEY="$SKVAIDER_API_KEY"
+          uv run --frozen python -m germeval_eval

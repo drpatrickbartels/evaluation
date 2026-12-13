@@ -4,3 +4,7 @@
 .venv/
 __pycache__/
 *.py[cod]
+# devenv (Runner-Executor act-devenv)
+.devenv*
+devenv.local.nix
+devenv.local.yaml

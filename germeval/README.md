@@ -51,6 +51,27 @@ beim Erzeugen). Für ein neues Testset `testset.jsonl` löschen.
     uv run skvaider-runner check germeval
     uv run skvaider-runner run germeval
 
+### Mit act und devenv (Executor `act-devenv`)
+
+Statt über `eval.toml` kann der Runner das Programm auch über den Workflow
+`.skvaider/workflow.yml` ausführen: mit act ohne Docker, jeder Schritt in
+der devenv-Umgebung aus `devenv.nix` (Python und uv). Endpoint, Modell und
+API-Key kommen dann aus der `runner.toml` des Runners, nicht aus diesem
+Repo, zum Beispiel:
+
+    [[evaluations]]
+    name = "germeval-repo-devenv"
+    repo = "https://github.com/drpatrickbartels/evaluation.git"
+    ref = "main"
+    subdir = "germeval"
+    executor = "act-devenv"
+    base_url = "https://ai.rzob.fcio.net/openai/v1"
+    model = "gpt-oss:120b"
+    api_key_env = "FCIO_AI_SECRET"
+
+Voraussetzungen und Regeln für den Workflow stehen in der Doku des
+Runners (`docs/runner/README.md`, Abschnitt "Executor act-devenv").
+
 Hinweis: Die Sätze sind öffentlich und sehr wahrscheinlich in den
 Trainingsdaten aktueller Modelle enthalten. Für echte Modellvergleiche
 zählen die kundenspezifischen Testsets; GermEval dient als Mock-Kunde und
