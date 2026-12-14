@@ -1,9 +1,9 @@
-# Workflow für den Runner-Executor "act-devenv" (GitHub-Actions-Format).
-# Der Runner führt ihn mit act ohne Docker aus; jeder run-Schritt läuft im
-# Verzeichnis germeval/ in der devenv-Umgebung (devenv.nix). Den Checkout
-# macht der Runner. Endpoint, Modell und API-Key kommen vom Runner als
-# SKVAIDER_BASE_URL, SKVAIDER_MODEL und SKVAIDER_API_KEY; der run-Befehl
-# bildet sie auf die Namen ab, die germeval_eval.py liest.
+# Workflow for the runner executor "act-devenv" (GitHub Actions format).
+# The runner executes it with act without Docker; every run step runs in
+# the germeval/ directory inside the devenv environment (devenv.nix). The
+# runner handles the checkout. Endpoint, model and API key are provided by
+# the runner as SKVAIDER_BASE_URL, SKVAIDER_MODEL and SKVAIDER_API_KEY; the
+# run command maps them to the names that germeval_eval.py reads.
 name: GermEval
 on: workflow_dispatch
 
